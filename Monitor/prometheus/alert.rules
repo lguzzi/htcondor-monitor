@@ -1,9 +1,10 @@
-ALERT service_down
-  IF up == 0
-
-ALERT high_load
-  IF node_load1 > 0.5
-  ANNOTATIONS {
-      summary = "Instance {{ $labels.instance }} under high load",
-      description = "{{ $labels.instance }} of job {{ $labels.job }} is under high load.",
-  }
+groups:
+  - name: monitor
+    rules:
+      - alert: service_down
+        expr: up == 0
+      - alert: high_load
+        expr: node_load1 > 0.5
+        annotations:
+          summary: "Instance {{ $labels.instance }} under high load"
+          description: "{{ $labels.instance }} of job {{ $labels.job }} is under high load."

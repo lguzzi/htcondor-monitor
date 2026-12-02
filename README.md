@@ -10,4 +10,6 @@ It can be run by executing the `CondorExporter.py` script or with uWSGI using th
 ## Monitor
 The sample monitor included in this repository uses docker containers to deploy Prometheus and Grafana servers to collect and display the metrics exposed by the exporter.
 
+See [Monitor/README.md](./Monitor/README.md) for an explanation of the exporter, Prometheus, Grafana, and the HERC startup steps.
+
 Visit our project [wiki](https://github.com/niclabs/htcondor-monitor/wiki) for more detailed instructions on how to run or modify any of the components.

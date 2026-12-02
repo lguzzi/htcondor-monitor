@@ -21,10 +21,10 @@ global:
 scrape_configs:
   - job_name: "condor_exporter"
     scrape_interval: "1m"
-    metrics_path: /
+    metrics_path: /metrics
     scheme: "http"
     static_configs:
-      - targets: ['172.30.65.217:9118']
+      - targets: ['127.0.0.1:9118']
 
 
 # Load rules once and periodically evaluate them according to the global 'evaluation_interval'.
