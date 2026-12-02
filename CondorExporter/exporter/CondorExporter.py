@@ -1,9 +1,14 @@
 #!/usr/bin/python
 
 import argparse
+import os
+import sys
 import time
 
-import htcondor
+if __package__ in (None, ""):
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import htcondor2 as htcondor
 import re
 from exporter.condor import CondorJobCluster
 from exporter.condor import Machine
@@ -35,19 +40,26 @@ def parse_submitter(user):
     return ""
 
 
-def get_cluster_history(schedd, cluster):
-    requirements = 'Machine =?= %s && ClusterId == %d' % (cluster.submitter, cluster.cluster_id)
-    projection = ["Owner", "ExitStatus", "ProcId", "JobStatus", "RemoteSlotID", "RemoteHost", "RemoteWallClockTime"]
-    jobs = schedd.history(requirements, projection)
-    for job in jobs:
-        job_id = job.get("ProcId", -1)
-        status = job.get("JobStatus", "")
-        runtime = job.get("RemoteWallClockTime", 0)
-        if job not in cluster.jobs:
-            cluster.jobs[job_id] = CondorJob(job_id)
-        current_job = cluster.jobs[job_id]
-        current_job.state = parse_job_status(status)
-        current_job.running_time = runtime
+def get_cluster_history(schedd, clusters):
+    clusters_by_id = {cluster.cluster_id: cluster for cluster in clusters}
+    cluster_ids = sorted(cluster_id for cluster_id in clusters_by_id if cluster_id is not None)
+    projection = ["Owner", "ExitStatus", "ClusterId", "ProcId", "JobStatus",
+                  "RemoteSlotID", "RemoteHost", "RemoteWallClockTime"]
+    cluster_batch_size = 500
+    for offset in range(0, len(cluster_ids), cluster_batch_size):
+        batch = cluster_ids[offset:offset + cluster_batch_size]
+        requirements = " || ".join("ClusterId == %d" % cluster_id for cluster_id in batch)
+        for job in schedd.history(requirements, projection):
+            cluster_id = job.get("ClusterId", None)
+            cluster = clusters_by_id.get(cluster_id)
+            if cluster is None:
+                continue
+            job_id = job.get("ProcId", -1)
+            if job_id not in cluster.jobs:
+                cluster.jobs[job_id] = CondorJob(job_id)
+            current_job = cluster.jobs[job_id]
+            current_job.state = parse_job_status(job.get("JobStatus", ""))
+            current_job.running_time = job.get("RemoteWallClockTime", 0)
 
 
 def parse_job_status(status_code):
@@ -75,11 +87,11 @@ class CondorCollector(object):
         return all_submitters_query
 
     def get_all_submitters(self):
-        projection = ["Name", "MyAddress"]
-        all_submitters_query = self.coll.query(htcondor.AdTypes.Submitter, projection=projection)
+        projection = ["Name", "MyAddress", "CondorVersion"]
+        schedd_ads = self.coll.query(htcondor.AdTypes.Schedd, projection=projection)
         schedds = []
-        for submitter in all_submitters_query:
-            schedds.append(htcondor.Schedd(submitter))
+        for schedd_ad in schedd_ads:
+            schedds.append(htcondor.Schedd(schedd_ad))
         return schedds
 
     def get_machine_list(self):
@@ -118,7 +130,7 @@ class CondorCollector(object):
                       "GlobalJobId", "JobStatus", "RemoteSlotID", "RemoteHost"]
         # requirements = 'Machine =?= %s' % submitter.name
         try:
-            jobs_from_submitter = schedd.xquery(projection=projection)
+            jobs_from_submitter = schedd.query(projection=projection)
         except RuntimeError:
             return []
         for job in jobs_from_submitter:
@@ -133,8 +145,7 @@ class CondorCollector(object):
             self.clusters[cluster_id].jobs[job_id].state = parse_job_status(status)
             if self.clusters[cluster_id].jobs[job_id].state == "Running":
                 self.clusters[cluster_id].jobs[job_id].execute_machine = job.get("RemoteHost", "")
-        for cluster in iter(self.clusters.values()):
-            get_cluster_history(schedd, cluster)
+        get_cluster_history(schedd, self.clusters.values())
         return [cluster for cluster in iter(self.clusters.values())]
 
     def collect_job_metrics(self, job_state_metrics, job_time_metrics):
@@ -156,6 +167,15 @@ class CondorCollector(object):
         for cluster, ttl in self.inactive_clusters:
             if cluster.cluster_id in self.clusters:
                 del self.clusters[cluster.cluster_id]
+
+    def describe(self):
+        metrics = [
+            SlotActivityMetric(),
+            SlotStateMetric(),
+            JobStateMetric(),
+            JobRunningTimeMetric(),
+        ]
+        return [metric for metric_set in metrics for metric in metric_set.as_list()]
 
     def collect(self):
         activity_metrics = SlotActivityMetric()

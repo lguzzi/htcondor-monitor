@@ -1,4 +1,5 @@
 htcondor
 prometheus-client==0.0.20
-uWSGI==2.0.15
+uWSGI
+
 
